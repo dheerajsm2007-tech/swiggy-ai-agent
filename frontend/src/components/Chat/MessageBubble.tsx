@@ -15,9 +15,8 @@ function parseMarkdown(text: string): string {
   return text
     .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
     .replace(/\*(.*?)\*/g, '<em>$1</em>')
-    .replace(/`(.*?)`/g, '<code class="bg-white/10 px-1 rounded text-brand-300 text-sm">$1</code>')
+    .replace(/`(.*?)`/g, '<code class="bg-white/10 px-1.5 py-0.5 rounded-md text-brand-300 text-xs font-mono">$1</code>')
     .replace(/\n/g, '<br />')
-    .replace(/•/g, '•')
 }
 
 export function MessageBubble({ message }: Props) {
@@ -31,38 +30,39 @@ export function MessageBubble({ message }: Props) {
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 8 }}
+      initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.2, ease: 'easeOut' }}
-      className={`flex items-end gap-2 px-4 py-1 ${isUser ? 'flex-row-reverse' : 'flex-row'}`}
+      transition={{ duration: 0.22, ease: 'easeOut' }}
+      className={`flex items-end gap-2.5 px-4 py-1 ${isUser ? 'flex-row-reverse' : 'flex-row'}`}
     >
       {/* Avatar */}
       {!isUser && (
-        <div className="w-7 h-7 rounded-full bg-gradient-to-br from-brand-500 to-brand-600 flex items-center justify-center flex-shrink-0 text-white text-xs font-bold shadow mb-1">
-          AI
+        <div className="w-7 h-7 rounded-full bg-brand-gradient flex items-center justify-center flex-shrink-0 text-base shadow-brand mb-1">
+          🔥
         </div>
       )}
 
-      <div className={`flex flex-col gap-1 max-w-[80%] ${isUser ? 'items-end' : 'items-start'}`}>
-        {/* Main bubble */}
+      <div className={`flex flex-col gap-1.5 max-w-[82%] ${isUser ? 'items-end' : 'items-start'}`}>
+        {/* Bubble */}
         <div
-          className={`relative rounded-2xl px-4 py-3 shadow-md text-sm leading-relaxed ${
+          className={`relative rounded-2xl px-4 py-3 text-sm leading-relaxed shadow-card ${
             isUser
-              ? 'bg-gradient-to-br from-brand-500 to-brand-600 text-white rounded-br-sm'
+              ? 'bg-brand-gradient text-white rounded-br-sm'
               : message.type === 'error'
-              ? 'bg-red-900/40 border border-red-500/30 text-red-200 rounded-bl-sm'
+              ? 'bg-red-950/60 border border-red-500/30 text-red-200 rounded-bl-sm'
               : 'bg-surface-card border border-surface-border text-gray-100 rounded-bl-sm'
           }`}
+          style={isUser ? { boxShadow: '0 4px 18px rgba(255,107,53,0.3)' } : {}}
         >
           {message.type === 'error' && (
-            <AlertCircle className="inline w-4 h-4 mr-1.5 text-red-400" />
+            <AlertCircle className="inline w-4 h-4 mr-1.5 text-red-400 -mt-0.5" />
           )}
           <span
             dangerouslySetInnerHTML={{ __html: parseMarkdown(message.content) }}
           />
         </div>
 
-        {/* Structured data cards */}
+        {/* Structured cards */}
         {!isUser && message.data && message.type === 'restaurants' && (
           <RestaurantCardsBlock data={message.data} />
         )}
@@ -76,39 +76,42 @@ export function MessageBubble({ message }: Props) {
           <OrderTrackerCard data={message.data} />
         )}
 
-        {/* Debug raw data toggle */}
+        {/* Raw data toggle (dev) */}
         {!isUser && message.data && (
           <button
             onClick={() => setShowRaw((v) => !v)}
-            className="flex items-center gap-1 text-xs text-gray-600 hover:text-gray-400 transition-colors mt-0.5"
+            className="flex items-center gap-1 text-[11px] text-gray-700 hover:text-gray-500 transition-colors mt-0.5"
           >
             {showRaw ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-            {showRaw ? 'Hide' : 'Raw data'}
+            {showRaw ? 'Hide raw' : 'Raw data'}
           </button>
         )}
         {showRaw && message.data && (
-          <pre className="text-xs bg-black/40 border border-white/10 rounded-lg p-2 overflow-auto max-h-48 text-gray-400 mt-1">
+          <pre className="text-xs bg-black/50 border border-white/10 rounded-xl p-3 overflow-auto max-h-48 text-gray-500 font-mono mt-0.5 w-full">
             {JSON.stringify(message.data, null, 2)}
           </pre>
         )}
 
-        {/* Timestamp */}
-        <span className="text-xs text-gray-600 px-1">{timestamp}</span>
+        <span className="text-[11px] text-gray-700 px-1">{timestamp}</span>
       </div>
     </motion.div>
   )
 }
 
-// ─── Sub-components ──────────────────────────────────────────────────────────
-
 function RestaurantCardsBlock({ data }: { data: Record<string, unknown> }) {
   const restaurants = (data.restaurants as Restaurant[]) ?? []
+  const note = data.note as string | undefined
   if (!restaurants.length) return null
   return (
-    <div className="grid gap-2 w-full mt-1">
-      {restaurants.map((r, i) => (
-        <RestaurantCard key={i} restaurant={r} />
-      ))}
+    <div className="w-full mt-1">
+      {note && (
+        <p className="text-xs text-gray-600 mb-2 px-0.5 italic">{note}</p>
+      )}
+      <div className="grid gap-2">
+        {restaurants.map((r, i) => (
+          <RestaurantCard key={i} restaurant={r} />
+        ))}
+      </div>
     </div>
   )
 }
@@ -120,7 +123,7 @@ function MenuCardsBlock({ data }: { data: Record<string, unknown> }) {
     <div className="flex flex-col gap-3 w-full mt-1">
       {Object.entries(categories).map(([cat, items]) => (
         <div key={cat}>
-          <p className="text-xs font-semibold text-brand-400 uppercase tracking-wider mb-1.5 px-0.5">
+          <p className="text-[11px] font-bold text-brand-400/80 uppercase tracking-widest mb-2 px-0.5">
             {cat}
           </p>
           <div className="grid gap-1.5">

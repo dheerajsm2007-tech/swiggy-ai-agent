@@ -1,12 +1,12 @@
 import { motion } from 'framer-motion'
 
-const PROMPTS = [
-  { emoji: '🍕', label: 'Find pizza restaurants' },
-  { emoji: '🍔', label: 'Show me burger places' },
-  { emoji: '🛒', label: 'View my cart' },
-  { emoji: '🍛', label: 'Order biryani' },
-  { emoji: '🥟', label: 'Find momos near me' },
-  { emoji: '📦', label: 'Track my order' },
+const CATEGORIES = [
+  { emoji: '🍕', label: 'Pizza',    sub: 'Dominos · Pizza Hut', prompt: 'Find pizza restaurants' },
+  { emoji: '🍔', label: 'Burgers',  sub: 'McDonald\'s · Burger King', prompt: 'Show me burger restaurants' },
+  { emoji: '🍛', label: 'Biryani',  sub: 'Biryani Blues', prompt: 'Find biryani restaurants' },
+  { emoji: '🥟', label: 'Momos',    sub: 'Wow Momo', prompt: 'Find momo restaurants' },
+  { emoji: '🌱', label: 'Veg Only', sub: 'Haldirams & more', prompt: 'Show me veg restaurants' },
+  { emoji: '📦', label: 'Track Order', sub: 'Check status', prompt: 'Track my order' },
 ]
 
 interface Props {
@@ -16,22 +16,33 @@ interface Props {
 export function QuickPrompts({ onSelect }: Props) {
   return (
     <motion.div
-      initial={{ opacity: 0, y: 6 }}
+      initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.25, delay: 0.1 }}
+      transition={{ duration: 0.3, delay: 0.05 }}
       className="px-4 pb-3"
     >
-      <p className="text-xs text-gray-500 mb-2 font-medium">Quick actions</p>
-      <div className="flex flex-wrap gap-2">
-        {PROMPTS.map(({ emoji, label }) => (
-          <button
+      <p className="text-[11px] text-gray-600 mb-2.5 font-medium uppercase tracking-wider">
+        What are you craving?
+      </p>
+      <div className="grid grid-cols-3 gap-2">
+        {CATEGORIES.map(({ emoji, label, sub, prompt }, idx) => (
+          <motion.button
             key={label}
-            onClick={() => onSelect(label)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-card border border-surface-border text-sm text-gray-300 hover:border-brand-500/50 hover:text-brand-300 hover:bg-brand-500/10 transition-all duration-150 active:scale-95"
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.06 + idx * 0.04 }}
+            onClick={() => onSelect(prompt)}
+            className="group flex flex-col items-center gap-1.5 p-3 rounded-2xl bg-surface-card border border-surface-border
+                       hover:border-brand-500/40 hover:bg-surface-elevated transition-all duration-200 active:scale-95"
           >
-            <span>{emoji}</span>
-            <span>{label}</span>
-          </button>
+            <span className="text-2xl group-hover:animate-float">{emoji}</span>
+            <div className="text-center">
+              <p className="text-xs font-semibold text-gray-200 group-hover:text-brand-300 transition-colors">
+                {label}
+              </p>
+              <p className="text-[10px] text-gray-600 truncate w-full">{sub}</p>
+            </div>
+          </motion.button>
         ))}
       </div>
     </motion.div>

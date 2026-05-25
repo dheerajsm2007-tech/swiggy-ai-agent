@@ -26,6 +26,7 @@ from mcp_server.food_server import (
     remove_from_cart,
     search_restaurants,
     track_order,
+    update_cart_quantity,
     view_cart,
 )
 from schemas.models import CanonicalResponse
@@ -40,6 +41,7 @@ _TOOL_REGISTRY: dict[str, Callable[..., Coroutine[Any, Any, CanonicalResponse]]]
     "get_menu": get_menu_tool,
     "add_to_cart": add_to_cart,
     "remove_from_cart": remove_from_cart,
+    "update_cart_quantity": update_cart_quantity,
     "view_cart": view_cart,
     "track_order": track_order,
     "checkout": checkout,

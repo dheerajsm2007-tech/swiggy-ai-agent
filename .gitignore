@@ -34,3 +34,9 @@ Thumbs.db
 # Logs
 *.log
 logs/
+
+# Runtime data (cart/order persistence — not source code)
+backend/data/
+
+# TypeScript build info
+*.tsbuildinfo

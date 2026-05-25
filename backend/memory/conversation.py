@@ -9,16 +9,40 @@ Design choices:
 """
 from __future__ import annotations
 
+import json
 from collections import defaultdict
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from config import settings
+
+_PERSIST_PATH = Path(__file__).parent.parent / "data" / "conversations.json"
 
 
 class ConversationMemory:
     def __init__(self) -> None:
         self._store: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
+        self._load()
+
+    def _load(self) -> None:
+        if _PERSIST_PATH.exists():
+            try:
+                data = json.loads(_PERSIST_PATH.read_text(encoding="utf-8"))
+                for session_id, messages in data.items():
+                    self._store[session_id] = messages
+            except Exception:
+                pass
+
+    def _save(self) -> None:
+        try:
+            _PERSIST_PATH.parent.mkdir(parents=True, exist_ok=True)
+            _PERSIST_PATH.write_text(
+                json.dumps(dict(self._store), ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+        except Exception:
+            pass
 
     # ------------------------------------------------------------------
     # Write
@@ -45,6 +69,8 @@ class ConversationMemory:
         limit = settings.max_conversation_history
         if len(self._store[session_id]) > limit:
             self._store[session_id] = self._store[session_id][-limit:]
+
+        self._save()
 
     # ------------------------------------------------------------------
     # Read

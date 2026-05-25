@@ -108,9 +108,22 @@ export const useStore = create<AppStore>()(
 
       // Messages
       messages: [makeWelcome()],
-      addMessage: (msg) => set((s) => ({ messages: [...s.messages, msg] })),
+      addMessage: (msg) =>
+        set((s) => {
+          const updated = [...s.messages, msg]
+          return {
+            messages: updated,
+            sessionMessages: { ...s.sessionMessages, [s.sessionId]: updated },
+          }
+        }),
       removeMessage: (id) =>
-        set((s) => ({ messages: s.messages.filter((m) => m.id !== id) })),
+        set((s) => {
+          const updated = s.messages.filter((m) => m.id !== id)
+          return {
+            messages: updated,
+            sessionMessages: { ...s.sessionMessages, [s.sessionId]: updated },
+          }
+        }),
       clearMessages: () => set({ messages: [makeWelcome()] }),
 
       // Cart
@@ -134,10 +147,36 @@ export const useStore = create<AppStore>()(
       partialize: (s) => ({
         theme: s.theme,
         userId: s.userId,
+        sessionId: s.sessionId,
+        messages: s.messages,
         sessions: s.sessions,
         sessionMessages: s.sessionMessages,
         cart: s.cart,
       }),
+      onRehydrateStorage: () => (state) => {
+        if (!state) return
+        // Fix Date objects lost during JSON serialisation
+        if (state.messages) {
+          state.messages = state.messages.map((m) => ({
+            ...m,
+            timestamp: new Date(m.timestamp),
+          }))
+        }
+        if (state.sessions) {
+          state.sessions = state.sessions.map((s) => ({
+            ...s,
+            timestamp: new Date(s.timestamp),
+          }))
+        }
+        if (state.sessionMessages) {
+          for (const key of Object.keys(state.sessionMessages)) {
+            state.sessionMessages[key] = state.sessionMessages[key].map((m) => ({
+              ...m,
+              timestamp: new Date(m.timestamp),
+            }))
+          }
+        }
+      },
     }
   )
 )

@@ -32,7 +32,8 @@ _INTENT_RULES: Dict[str, Tuple[list[str], float]] = {
     ),
     "CHECKOUT": (
         [
-            r"\b(checkout|check\s*out|place\s+order|confirm\s+order|pay(?:ment)?|proceed\s+to\s+pay)\b",
+            r"\b(checkout|check\s*out|confirm\s+order|pay(?:ment)?|proceed\s+to\s+pay)\b",
+            r"\bplace\b.{0,10}\border\b",
         ],
         0.90,
     ),
@@ -44,6 +45,14 @@ _INTENT_RULES: Dict[str, Tuple[list[str], float]] = {
             r"\bdelivery\s+status\b",
         ],
         0.90,
+    ),
+    "UPDATE_CART": (
+        [
+            r"\b(change|update|modify|set)\b.{0,30}\b(quantity|qty|to)\s*\d",
+            r"\bmake\s+it\s+\d+\b",
+            r"\bi\s+want\s+\d+\s+(?:of\s+)?(?:them|it|instead)\b",
+        ],
+        0.87,
     ),
     "REMOVE_CART": (
         [
@@ -94,6 +103,7 @@ _INTENT_TO_TOOL = {
     "MENU": "get_menu",
     "ADD_CART": "add_to_cart",
     "REMOVE_CART": "remove_from_cart",
+    "UPDATE_CART": "update_cart_quantity",
     "VIEW_CART": "view_cart",
     "TRACK_ORDER": "track_order",
     "CHECKOUT": "checkout",
@@ -104,6 +114,7 @@ _INTENT_TO_RESPONSE_TYPE = {
     "MENU": "menu",
     "ADD_CART": "cart",
     "REMOVE_CART": "cart",
+    "UPDATE_CART": "cart",
     "VIEW_CART": "cart",
     "TRACK_ORDER": "order_status",
     "CHECKOUT": "cart",
@@ -159,13 +170,26 @@ class IntentRouter:
         if restaurant_key:
             params["restaurant_key"] = restaurant_key
 
-        if intent in ("ADD_CART", "REMOVE_CART", "MENU"):
+        if intent == "MENU":
             item = self._extract_item(text, restaurant_key)
             if item:
                 params["item_name"] = item
 
+        if intent in ("REMOVE_CART", "UPDATE_CART"):
+            # Cart operations: user refers to items already in cart, not a restaurant.
+            # Search all menus so "Zinger Burger" isn't lost to a wrong restaurant key.
+            item = self._extract_item(text, None)
+            if item:
+                params["item_name"] = item
+            if intent == "UPDATE_CART":
+                params["quantity"] = self._extract_quantity(text)
+
         if intent == "ADD_CART":
             params["quantity"] = self._extract_quantity(text)
+            items = self._extract_items_list(text, restaurant_key)
+            if items:
+                params["item_names"] = items
+                params["item_name"] = items[0]
 
         if intent == "TRACK_ORDER":
             match = re.search(r"\bORD-[A-Z0-9]{6,12}\b", text, re.IGNORECASE)
@@ -199,33 +223,89 @@ class IntentRouter:
 
         return best_key if best_score >= 0.75 else None
 
+    # Words to skip when doing keyword-in-item-name matching
+    _STOP_WORDS = frozenset({
+        "from", "want", "give", "have", "like", "with", "some", "that", "this",
+        "also", "just", "only", "please", "order", "cart", "menu", "restaurant",
+        "food", "items", "item", "make", "will", "would", "could", "should",
+        "their", "there", "here", "what", "which", "both", "then", "more",
+        "add", "get", "can", "please", "need", "want",
+    })
+
     def _extract_item(
         self, text: str, restaurant_key: Optional[str]
     ) -> Optional[str]:
-        tl = text.lower()
+        items = self._extract_items_list(text, restaurant_key)
+        return items[0] if items else None
 
-        # Search relevant menus
+    def _extract_items_list(
+        self, text: str, restaurant_key: Optional[str]
+    ) -> list[str]:
+        """Return one best-matching menu item per logical segment (split on 'and'/'also'/','). """
+        tl = text.lower()
         menus_to_check = (
             [MENUS[restaurant_key]]
             if restaurant_key and restaurant_key in MENUS
             else list(MENUS.values())
         )
 
-        # Substring match
-        for menu in menus_to_check:
-            for item in menu:
-                if item["name"].lower() in tl:
-                    return item["name"]
+        # Split user text into per-item segments
+        segments = re.split(r"\band\b|\balso\b|,", tl)
 
-        # Fuzzy
-        best_item, best_score = None, 0.0
+        found: list[str] = []
+        seen: set[str] = set()
+
+        for seg in segments:
+            seg = seg.strip()
+            keywords = [
+                w for w in re.findall(r"\b\w{4,}\b", seg)
+                if w not in self._STOP_WORDS
+            ]
+            if not keywords:
+                continue
+
+            best_item: Optional[str] = None
+            best_score = 0
+            total_kw_len = sum(len(w) for w in keywords)
+
+            for menu in menus_to_check:
+                for item in menu:
+                    if item["name"] in seen:
+                        continue
+                    item_lower = item["name"].lower()
+
+                    if item_lower in seg:
+                        # Full name match — highest priority
+                        score = 10000
+                    else:
+                        matched = [w for w in keywords if w in item_lower]
+                        # Require keyword coverage ≥ 55% by character length
+                        # so "chicken shawarma" won't match "Original Recipe Chicken"
+                        matched_kw_len = sum(len(w) for w in matched)
+                        coverage = matched_kw_len / total_kw_len if total_kw_len else 0.0
+                        if matched and coverage >= 0.55:
+                            score = len(matched) * 100 + sum(len(w) for w in matched)
+                        else:
+                            score = 0
+
+                    if score > best_score:
+                        best_item, best_score = item["name"], score
+
+            if best_item and best_score > 0:
+                found.append(best_item)
+                seen.add(best_item)
+
+        if found:
+            return found
+
+        # Fuzzy fallback on full text — raised threshold (0.55) to avoid false positives
+        best_item2, best_score2 = None, 0.0
         for menu in menus_to_check:
             for item in menu:
                 score = SequenceMatcher(None, item["name"].lower(), tl).ratio()
-                if score > best_score:
-                    best_item, best_score = item["name"], score
-
-        return best_item if best_score >= 0.40 else None
+                if score > best_score2:
+                    best_item2, best_score2 = item["name"], score
+        return [best_item2] if best_item2 and best_score2 >= 0.55 else []
 
     def _extract_quantity(self, text: str) -> int:
         # Numeric

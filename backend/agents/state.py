@@ -28,7 +28,7 @@ class AgentState(TypedDict):
     session_id: str
 
     # ── routing ──────────────────────────────────────────────────────────
-    intent: str            # SEARCH | MENU | ADD_CART | REMOVE_CART | VIEW_CART | TRACK_ORDER | CHECKOUT | HELP | UNKNOWN
+    intent: str            # SEARCH | MENU | ADD_CART | REMOVE_CART | UPDATE_CART | VIEW_CART | TRACK_ORDER | CHECKOUT | HELP | UNKNOWN
     confidence: float      # 0.0 – 1.0
     tool_name: str         # resolved MCP tool name (empty for HELP/UNKNOWN)
     parameters: Dict[str, Any]

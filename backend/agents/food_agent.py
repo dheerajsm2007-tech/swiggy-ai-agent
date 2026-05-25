@@ -45,7 +45,7 @@ import uuid
 from typing import Any, Dict, Literal, Optional
 
 import structlog
-from langchain_anthropic import ChatAnthropic
+from langchain_groq import ChatGroq
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langgraph.graph import END, StateGraph
 
@@ -64,22 +64,32 @@ logger = structlog.get_logger()
 _SYSTEM_PROMPT = """You are Swiggy AI — a friendly, expert food ordering assistant.
 
 You help users:
-• Discover restaurants by cuisine, name, or mood
+• Discover restaurants by cuisine, name, mood, or dietary preference (veg/non-veg)
 • Browse menus and get item recommendations
-• Add / remove items from their cart
+• Add / remove / update items in their cart
 • Place and track orders
 
 Tone: warm, concise, emoji-friendly (🍕 🍔 🥟).
 When presenting structured data (restaurants, menus, cart), summarise it in 1–3 lines,
 then say something helpful like "Want to add anything to your cart?"
 Never invent item names or prices — only use data returned by tools.
-If a tool fails, apologise and suggest what the user can do next."""
+If a tool fails, apologise and suggest what the user can do next.
+If the tool result includes a 'min_order_warning', always mention it to the user.
+If the tool result includes 'offers' (non-empty list), mention the current offer when confirming the first cart item.
+If the tool result has 'not_found: true' and an empty restaurants list, tell the user that cuisine/restaurant isn't available and suggest alternatives from the 'note' field. Do NOT say restaurants were found.
+
+CRITICAL RULES — follow these without exception:
+• NEVER claim you added, removed, or changed anything unless the tool result explicitly confirms success.
+• If the tool result shows an error or the cart data shows no items, report that honestly.
+• If the user replies with just "yes", "ok", "sure", or similar confirmation without context, ask them to clarify what they'd like to do.
+• Only describe cart contents that appear in the actual tool result — never invent or assume cart state.
+• Always format prices as ₹{amount} — never as bare numbers."""
 
 # ---------------------------------------------------------------------------
 # Helper maps
 # ---------------------------------------------------------------------------
 _NEEDS_TOOL = frozenset(
-    ["SEARCH", "MENU", "ADD_CART", "REMOVE_CART", "VIEW_CART", "TRACK_ORDER", "CHECKOUT"]
+    ["SEARCH", "MENU", "ADD_CART", "REMOVE_CART", "UPDATE_CART", "VIEW_CART", "TRACK_ORDER", "CHECKOUT"]
 )
 
 
@@ -113,6 +123,13 @@ def _build_tool_kwargs(
     if intent == "TRACK_ORDER":
         return {"order_id": params.get("order_id", "")}
 
+    if intent == "UPDATE_CART":
+        return {
+            "user_id": user_id,
+            "item_name": params.get("item_name", ""),
+            "quantity": params.get("quantity", 1),
+        }
+
     if intent == "CHECKOUT":
         return {"user_id": user_id}
 
@@ -125,6 +142,7 @@ def _validate_tool_kwargs(intent: str, kwargs: Dict[str, Any]) -> Optional[str]:
         "MENU": ["restaurant_key"],
         "ADD_CART": ["restaurant_key", "item_name"],
         "REMOVE_CART": ["item_name"],
+        "UPDATE_CART": ["item_name"],
         "TRACK_ORDER": ["order_id"],
     }
     for field in required.get(intent, []):
@@ -144,7 +162,7 @@ def _validate_tool_kwargs(intent: str, kwargs: Dict[str, Any]) -> Optional[str]:
 
 class FoodOrderingAgent:
     def __init__(self) -> None:
-        self._llm: Optional[ChatAnthropic] = self._init_llm()
+        self._llm: Optional[ChatGroq] = self._init_llm()
         self._router = IntentRouter()
         self._executor = MCPExecutor()
         self._graph = self._build_graph()
@@ -153,13 +171,13 @@ class FoodOrderingAgent:
     # Initialisation
     # ------------------------------------------------------------------
 
-    def _init_llm(self) -> Optional[ChatAnthropic]:
-        if not settings.has_anthropic_key:
-            logger.warning("anthropic_key_missing", msg="LLM unavailable — running in rule-only mode")
+    def _init_llm(self) -> Optional[ChatGroq]:
+        if not settings.has_groq_key:
+            logger.warning("groq_key_missing", msg="LLM unavailable — running in rule-only mode")
             return None
-        return ChatAnthropic(
+        return ChatGroq(
             model=settings.model_name,
-            api_key=settings.anthropic_api_key,
+            api_key=settings.groq_api_key,
             temperature=settings.llm_temperature,
             max_tokens=settings.llm_max_tokens,
         )
@@ -240,7 +258,17 @@ class FoodOrderingAgent:
                 resp = await self._llm.ainvoke([HumanMessage(content=prompt)])
                 extracted = json.loads(resp.content)
                 for k, v in extracted.items():
-                    if v is not None and k not in params:
+                    if v is None:
+                        continue
+                    # LLM can always correct item selection; other keys only fill gaps
+                    if k in ("item_name", "item_names"):
+                        if isinstance(v, list) and v:
+                            params["item_names"] = v
+                            params["item_name"] = v[0]
+                        elif isinstance(v, str) and v:
+                            params["item_name"] = v
+                            params["item_names"] = [v]
+                    elif k not in params:
                         params[k] = v
             except Exception as exc:
                 logger.warning("llm_param_extraction_failed", error=str(exc))
@@ -256,18 +284,60 @@ class FoodOrderingAgent:
         user_id = state["user_id"]
         user_message = state["messages"][-1].content
         tool_name = state["tool_name"]
+        tool_results = list(state.get("tool_results", []))
 
+        # Multi-item ADD_CART: loop over each item in item_names list
+        if intent == "ADD_CART":
+            item_names: list[str] = params.get("item_names") or (
+                [params["item_name"]] if params.get("item_name") else []
+            )
+            if not item_names:
+                rest = params.get("restaurant_key", "the restaurant")
+                return {
+                    "error": (
+                        f"I couldn't identify a menu item from your request. "
+                        f"Try saying 'show menu for {rest}' to see available items, "
+                        "then name the exact item you'd like."
+                    ),
+                    "tool_results": tool_results,
+                    "step_count": state.get("step_count", 0) + 1,
+                }
+            restaurant_key = params.get("restaurant_key", "")
+            if not restaurant_key:
+                return {
+                    "error": "I need a restaurant name. Which restaurant would you like to order from?",
+                    "tool_results": tool_results,
+                    "step_count": state.get("step_count", 0) + 1,
+                }
+            for item_name in item_names:
+                result: CanonicalResponse = await self._executor.execute(
+                    tool_name,
+                    user_id=user_id,
+                    restaurant_key=restaurant_key,
+                    item_name=item_name,
+                    quantity=params.get("quantity", 1),
+                )
+                tool_results.append(result.model_dump())
+                if not result.success:
+                    break
+            last = tool_results[-1]
+            return {
+                "tool_results": tool_results,
+                "error": last.get("error") if not last.get("success") else None,
+                "step_count": state.get("step_count", 0) + 1,
+            }
+
+        # All other intents — single tool call
         kwargs = _build_tool_kwargs(intent, params, user_id, user_message)
         validation_error = _validate_tool_kwargs(intent, kwargs)
         if validation_error:
             return {
                 "error": validation_error,
-                "tool_results": state.get("tool_results", []),
+                "tool_results": tool_results,
                 "step_count": state.get("step_count", 0) + 1,
             }
 
-        result: CanonicalResponse = await self._executor.execute(tool_name, **kwargs)
-        tool_results = list(state.get("tool_results", []))
+        result = await self._executor.execute(tool_name, **kwargs)
         tool_results.append(result.model_dump())
 
         return {

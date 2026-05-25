@@ -3,8 +3,9 @@ In-memory data store for restaurants, menus, carts, and orders.
 All restaurant/menu data lives here — never in config.py.
 """
 from __future__ import annotations
-from __future__ import annotations
 
+import json
+from pathlib import Path
 from typing import Dict, List, Any
 
 # ---------------------------------------------------------------------------
@@ -266,6 +267,36 @@ CARTS: Dict[str, List[Dict[str, Any]]] = {}
 
 # order_id -> order dict
 ORDERS: Dict[str, Dict[str, Any]] = {}
+
+# ---------------------------------------------------------------------------
+# Runtime persistence — carts and orders survive server restarts
+# ---------------------------------------------------------------------------
+
+_RUNTIME_DATA_PATH = Path(__file__).parent.parent / "data" / "cart_orders.json"
+
+
+def _load_runtime_data() -> None:
+    if _RUNTIME_DATA_PATH.exists():
+        try:
+            data = json.loads(_RUNTIME_DATA_PATH.read_text(encoding="utf-8"))
+            CARTS.update(data.get("carts", {}))
+            ORDERS.update(data.get("orders", {}))
+        except Exception:
+            pass
+
+
+def save_runtime_data() -> None:
+    try:
+        _RUNTIME_DATA_PATH.parent.mkdir(parents=True, exist_ok=True)
+        _RUNTIME_DATA_PATH.write_text(
+            json.dumps({"carts": CARTS, "orders": ORDERS}, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+    except Exception:
+        pass
+
+
+_load_runtime_data()
 
 
 def get_all_restaurants() -> List[Dict[str, Any]]:

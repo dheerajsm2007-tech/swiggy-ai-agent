@@ -2,28 +2,46 @@
 @tailwind components;
 @tailwind utilities;
 
-@layer base {
-  :root {
-    --scrollbar-thumb: rgba(255, 255, 255, 0.15);
-    --scrollbar-track: transparent;
-  }
+/*
+  Theme CSS custom properties.
+  Surface colors reference CSS variables so backgrounds switch with the .dark class.
+  RULE: Never use custom backgroundImage/boxShadow keys inside @apply.
+*/
 
+/* ─── Dark mode (.dark on <html>) ─────────────────────────────────────────── */
+:root.dark {
+  --color-surface:          8   8  15;
+  --color-surface-base:    12  12  22;
+  --color-surface-card:    17  17  32;
+  --color-surface-elevated:24  24  40;
+  --color-surface-border:  rgba(255, 107, 53, 0.12);
+  --color-border-soft:     rgba(255, 255, 255, 0.06);
+  --color-surface-hover:   rgba(255, 107, 53, 0.08);
+  --scrollbar-thumb:       rgba(255, 107, 53, 0.25);
+  --body-gradient:         radial-gradient(ellipse at 50% 0%, rgba(255,107,53,0.12) 0%, transparent 60%);
+}
+
+/* ─── Light mode (no .dark on <html>) ─────────────────────────────────────── */
+:root:not(.dark) {
+  --color-surface:          245 246 250;
+  --color-surface-base:     238 240 248;
+  --color-surface-card:     255 255 255;
+  --color-surface-elevated: 230 232 242;
+  --color-surface-border:   rgba(255, 107, 53, 0.18);
+  --color-border-soft:      rgba(0, 0, 0, 0.08);
+  --color-surface-hover:    rgba(255, 107, 53, 0.08);
+  --scrollbar-thumb:        rgba(255, 107, 53, 0.30);
+  --body-gradient:          radial-gradient(ellipse at 50% 0%, rgba(255,107,53,0.07) 0%, transparent 55%);
+}
+
+@layer base {
   * {
     scrollbar-width: thin;
-    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+    scrollbar-color: var(--scrollbar-thumb) transparent;
   }
-
-  *::-webkit-scrollbar {
-    width: 5px;
-    height: 5px;
-  }
-  *::-webkit-scrollbar-track {
-    background: transparent;
-  }
-  *::-webkit-scrollbar-thumb {
-    background-color: var(--scrollbar-thumb);
-    border-radius: 99px;
-  }
+  *::-webkit-scrollbar        { width: 4px; height: 4px; }
+  *::-webkit-scrollbar-track  { background: transparent; }
+  *::-webkit-scrollbar-thumb  { background-color: var(--scrollbar-thumb); border-radius: 99px; }
 
   html {
     font-family: 'Inter', system-ui, sans-serif;
@@ -31,23 +49,68 @@
   }
 
   body {
-    @apply bg-surface text-white;
+    @apply bg-surface;
     min-height: 100vh;
-  }
-
-  .light body {
-    @apply bg-gray-50 text-gray-900;
+    background-image: var(--body-gradient);
+    background-attachment: fixed;
+    transition: background-color 0.3s ease;
   }
 }
 
 @layer utilities {
   .glass {
-    @apply bg-white/5 backdrop-blur-sm border border-white/10;
+    @apply backdrop-blur-md border;
+    background: rgba(255, 255, 255, 0.04);
+    border-color: var(--color-border-soft);
   }
-  .glass-light {
-    @apply bg-black/5 backdrop-blur-sm border border-black/10;
+  .glass-brand {
+    @apply bg-brand-500/[0.08] backdrop-blur-md border border-brand-500/20;
   }
-  .text-balance {
-    text-wrap: balance;
+
+  .text-gradient {
+    background: linear-gradient(135deg, #FF9F5E 0%, #FF6B35 50%, #FF3535 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
   }
+
+  .border-gradient { position: relative; }
+  .border-gradient::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    padding: 1px;
+    background: linear-gradient(135deg, rgba(255,107,53,0.4), rgba(255,107,53,0.05));
+    -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+    pointer-events: none;
+  }
+
+  .btn-brand {
+    @apply text-white font-semibold transition-all duration-200;
+    background: linear-gradient(135deg, #FF6B35 0%, #e84a0a 100%);
+    box-shadow: 0 4px 20px rgba(255, 107, 53, 0.35);
+  }
+  .btn-brand:hover {
+    box-shadow: 0 6px 28px rgba(255, 107, 53, 0.50);
+    transform: translateY(-1px);
+  }
+  .btn-brand:active { transform: scale(0.97); }
+
+  .card {
+    @apply bg-surface-card border border-surface-border rounded-2xl;
+    box-shadow: 0 4px 24px rgba(0, 0, 0, 0.10);
+  }
+
+  .card-hover { @apply transition-all duration-200; }
+  .card-hover:hover {
+    border-color: rgba(255, 107, 53, 0.30);
+    box-shadow: 0 0 20px rgba(255, 107, 53, 0.20);
+  }
+
+  .veg-dot    { @apply border-green-500; }
+  .nonveg-dot { @apply border-red-500; }
+  .text-balance { text-wrap: balance; }
 }

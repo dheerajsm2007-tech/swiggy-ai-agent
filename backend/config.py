@@ -16,7 +16,7 @@ class Settings(BaseSettings):
     # LLM credentials — only loaded once via pydantic-settings
     anthropic_api_key: str = ""
     groq_api_key: str = ""
-    model_name: str = "claude-haiku-4-5-20251001"
+    model_name: str = "llama-3.3-70b-versatile"
 
     # Server
     host: str = "0.0.0.0"
@@ -40,6 +40,10 @@ class Settings(BaseSettings):
     @property
     def has_anthropic_key(self) -> bool:
         return bool(self.anthropic_api_key)
+
+    @property
+    def has_groq_key(self) -> bool:
+        return bool(self.groq_api_key)
 
 
 # Single module-level instance — import from here everywhere
